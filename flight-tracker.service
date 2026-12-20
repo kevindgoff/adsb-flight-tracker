@@ -1,0 +1,14 @@
+[Unit]
+Description=Home ADS-B flight tracker
+After=network-online.target dump1090-fa.service
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/opt/flight-tracker
+ExecStart=/usr/bin/python3 -m flight_tracker --config /opt/flight-tracker/config.json
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

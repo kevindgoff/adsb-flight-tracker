@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight tracker</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#0f1419; --panel:#171e26; --line:#273240; --text:#e6edf3; --muted:#8b98a5;
+          --accent:#4aa3ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text);
+         display:grid; grid-template-columns:380px 1fr; height:100vh; }
+  @media (max-width:800px){ body{grid-template-columns:1fr; grid-template-rows:auto 50vh; height:auto} #map{height:50vh} }
+  aside { overflow:auto; padding:14px; border-right:1px solid var(--line); }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:12px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--muted); }
+  .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)}
+  form { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; display:grid; gap:6px;
+         grid-template-columns:1fr 1fr; margin-bottom:14px; }
+  form input, form select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px; font:inherit; min-width:0; }
+  form button { grid-column:span 2; background:var(--accent); color:#fff; border:0; border-radius:6px; padding:8px; font-weight:600; cursor:pointer; }
+  .err { color:var(--bad); font-size:13px; grid-column:span 2; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px; }
+  .card.final{border-color:var(--warn)} .card.landed{opacity:.75; border-color:var(--ok)}
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .name { font-weight:600; } .who { color:var(--muted); font-weight:400; }
+  .count { font-size:28px; font-variant-numeric:tabular-nums; font-weight:700; }
+  .state { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .facts { color:var(--muted); font-size:13px; margin:4px 0; }
+  .log { font-size:12.5px; color:var(--muted); border-top:1px solid var(--line); margin-top:6px; padding-top:6px; max-height:140px; overflow:auto; }
+  .log div { margin:2px 0; } .log .sp::before { content:"🔊 "; }
+  .btns button { background:none; border:1px solid var(--line); color:var(--muted); border-radius:6px; padding:3px 8px; cursor:pointer; font-size:12px; }
+  #map { height:100vh; }
+  .lbl { background:var(--accent); color:#fff; border:0; font-weight:600; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Flight tracker</h1>
+  <div class="sub" id="status"><span class="dot"></span>connecting…</div>
+
+  <form id="add">
+    <input name="flight" placeholder="Flight (UA1234)" autocomplete="off">
+    <input name="who" placeholder="Who's on it (optional)">
+    <input name="tail" placeholder="Tail N-number (optional)">
+    <input name="expected" placeholder="Expected, e.g. 9:30 PM">
+    <select name="airport" id="airport"></select>
+    <input name="hex" placeholder="Hex code (optional)">
+    <button>Watch this flight</button>
+    <div class="err" id="err"></div>
+  </form>
+
+  <div id="list"></div>
+</aside>
+<div id="map"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let state = null, map, apMarker, planeLayer, watchLayer, fitted = false;
+
+function fmtCount(s) {
+  if (s == null) return "—";
+  const neg = s < 0; s = Math.abs(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  const t = h ? `${h}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}` : `${m}:${String(sec).padStart(2,"0")}`;
+  return (neg ? "+" : "") + t;
+}
+const clock = t => new Date(t * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+const STATE = {waiting:"Waiting", in_range:"In range", final:"On final", landed:"Landed", lost:"Lost signal"};
+
+function render() {
+  if (!state) return;
+  const st = $("#status");
+  st.innerHTML = `<span class="dot ${state.receiver_ok ? "ok" : "bad"}"></span>` +
+    (state.receiver_ok ? `Receiver OK · ${state.aircraft} aircraft` : `Receiver unreachable: ${esc(state.receiver_error)}`) +
+    (state.ha_enabled ? (state.ha_error ? ` · <span style="color:var(--bad)">Speakers: ${esc(state.ha_error)}</span>` : " · Speakers on") : " · Speakers off");
+
+  const sel = $("#airport");
+  if (!sel.options.length) {
+    for (const [code, a] of Object.entries(state.airports)) sel.add(new Option(`${code} ${a.name || ""}`, code));
+    sel.value = state.default_airport;
+  }
+
+  $("#list").innerHTML = state.watches.length ? "" : `<div class="sub">No flights yet. Add one above.</div>`;
+  for (const w of state.watches) {
+    const l = w.last || {};
+    const left = w.countdown_s == null ? null : w.countdown_s - Math.round(Date.now()/1000 - state.now);
+    const facts = w.state === "landed" ? `Landed about ${clock(w.landed_at)}`
+      : w.last ? `${l.dist} nm ${l.dir} · ${l.alt == null ? "?" : l.alt.toLocaleString()} ft · ${l.gs ?? "?"} kt · heard ${clock(l.time)}`
+      : w.expected ? `Expected ${clock(w.expected)} · not on the receiver yet` : "Not on the receiver yet";
+    const div = document.createElement("div");
+    div.className = `card ${w.state}`;
+    div.innerHTML = `
+      <div class="row"><div class="name">${esc(w.label)} <span class="who">${w.who ? "· " + esc(w.who) : ""}</span></div>
+        <div class="state">${STATE[w.state] || w.state}</div></div>
+      <div class="row"><div class="count">${w.state === "landed" ? "✓" : fmtCount(left)}</div>
+        <div class="state">${w.countdown_source === "receiver" ? "to landing" : w.countdown_source === "schedule" ? "to scheduled" : ""}</div></div>
+      <div class="facts">${facts}</div>
+      <div class="facts">${esc([w.callsign && "callsign " + w.callsign, w.hex && "hex " + w.hex, w.tail].filter(Boolean).join(" · "))} · ${esc(w.airport)}</div>
+      <div class="row btns"><button data-mute="${w.id}">${w.announce ? "Mute speakers" : "Unmute speakers"}</button>
+        <button data-del="${w.id}">Remove</button></div>
+      <div class="log">${w.log.slice().reverse().map(e => `<div class="${e.spoken ? "sp" : ""}">${clock(e.t)} ${esc(e.text)}</div>`).join("")}</div>`;
+    $("#list").append(div);
+  }
+}
+
+async function refresh() {
+  try {
+    state = await (await fetch("/api/state")).json();
+    render();
+    drawMap();
+  } catch (e) { $("#status").innerHTML = `<span class="dot bad"></span>Lost the app: ${e}`; }
+}
+
+async function drawMap() {
+  const ap = state.airports[state.default_airport];
+  if (!map) {
+    map = L.map("map").setView([ap.lat, ap.lon], 9);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 15, attribution: "© OpenStreetMap"}).addTo(map);
+    planeLayer = L.layerGroup().addTo(map); watchLayer = L.layerGroup().addTo(map);
+  }
+  if (!apMarker) apMarker = L.circleMarker([ap.lat, ap.lon], {radius: 6, color: "#3fb950"}).bindTooltip(ap.name).addTo(map);
+  const ac = await (await fetch("/api/aircraft")).json();
+  planeLayer.clearLayers(); watchLayer.clearLayers();
+  const watched = new Set(state.watches.map(w => w.hex).filter(Boolean));
+  for (const a of ac.aircraft || []) {
+    if (a.lat == null || (a.seen_pos ?? 0) > 60 || watched.has(a.hex)) continue;
+    L.circleMarker([a.lat, a.lon], {radius: 3, color: "#8b98a5", weight: 1}).bindTooltip(esc((a.flight || a.hex).trim())).addTo(planeLayer);
+  }
+  const pts = [];
+  for (const w of state.watches) {
+    if (!w.last || w.state === "landed") continue;
+    pts.push([w.last.lat, w.last.lon]);
+    L.circleMarker([w.last.lat, w.last.lon], {radius: 8, color: "#4aa3ff", fillOpacity: .9})
+      .bindTooltip(esc(w.who ? `${w.label} · ${w.who}` : w.label), {permanent: true, direction: "right", className: "lbl"}).addTo(watchLayer);
+  }
+  if (pts.length && !fitted) { map.fitBounds(L.latLngBounds([...pts, [ap.lat, ap.lon]]).pad(0.3)); fitted = true; }
+}
+
+$("#add").addEventListener("submit", async e => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target));
+  const r = await fetch("/api/watch", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  $("#err").textContent = r.ok ? "" : j.error;
+  if (r.ok) { e.target.reset(); $("#airport").value = state.default_airport; fitted = false; refresh(); }
+});
+$("#list").addEventListener("click", async e => {
+  const id = e.target.dataset.del || e.target.dataset.mute;
+  if (!id) return;
+  if (e.target.dataset.del) await fetch(`/api/watch/${id}`, {method: "DELETE"});
+  else await fetch(`/api/watch/${id}/mute`, {method: "POST"});
+  refresh();
+});
+
+refresh();
+setInterval(refresh, 5000);
+setInterval(render, 1000);  // tick the countdowns between refreshes
+</script>
+</body>
+</html>

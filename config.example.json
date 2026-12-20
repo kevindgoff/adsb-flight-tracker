@@ -1,0 +1,29 @@
+{
+  "receiver": "http://127.0.0.1:8080/data/aircraft.json",
+  "poll_seconds": 5,
+  "listen": {"host": "0.0.0.0", "port": 8090},
+  "default_airport": "IAD",
+  "airports": {
+    "IAD": {"name": "Dulles", "lat": 38.9445, "lon": -77.4558}
+  },
+  "tracking": {
+    "announce_in_range": true,
+    "announce_minutes_out": [10],
+    "announce_landed": true,
+    "status_every_minutes": 5,
+    "final_nm": 8,
+    "final_alt_ft": 3000,
+    "landed_after_seconds": 45,
+    "lost_after_seconds": 300,
+    "keep_landed_minutes": 60
+  },
+  "home_assistant": {
+    "url": "http://homeassistant.local:8123",
+    "token": "PASTE_A_LONG_LIVED_ACCESS_TOKEN",
+    "satellites": ["assist_satellite.office_satellite1", "assist_satellite.office_ha_voice"],
+    "media_players": ["media_player.office_satellite1", "media_player.office_ha_voice"],
+    "announce_volume": 0.8,
+    "usual_volumes": {"media_player.office_satellite1": 0.5, "media_player.office_ha_voice": 0.6},
+    "restore_after_seconds": 12
+  }
+}
