@@ -56,6 +56,23 @@ Python 3.8 or newer is needed (`python3 --version`).
 Test the speakers from a shell:
 `curl -X POST http://<pi address>:8090/api/test-announce -d '{}'`
 
+## FlightAware AeroAPI key (optional)
+
+The key is a paid credential, so it never goes in `config.json`, on a command
+line, in the web page or in the logs. Store it one of these ways:
+
+- **Running by hand**: `python3 -m flight_tracker.aeroapi set-key` prompts for it
+  without echoing and saves it to `~/.config/flight-tracker/aeroapi_key` (mode 600).
+- **As a service**: follow the comment in `flight-tracker.service` to put it in
+  `/etc/flight-tracker/aeroapi_key` (root-only) and enable `LoadCredential=`; systemd
+  hands it to the app without the `pi` user being able to read the file.
+- **Quick test**: `AEROAPI_KEY=... python3 -m flight_tracker ...` also works.
+
+Check it with `python3 -m flight_tracker.aeroapi check`. The app refuses a key
+file other users can read, and only sends the key over HTTPS to
+`aeroapi.flightaware.com` (redirects are refused). To keep it somewhere else,
+set `"aeroapi": {"key_file": "/path/to/file"}` in `config.json`.
+
 ## Using it
 
 - **Flight**: `UA1234`, `DL 567` or a callsign like `UAL1234`.

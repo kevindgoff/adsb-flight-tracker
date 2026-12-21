@@ -15,6 +15,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 
+from .aeroapi import AeroAPI
 from .ha import HomeAssistant
 from .tracker import Tracker
 
@@ -76,6 +77,7 @@ class App:
     def __init__(self, cfg: dict, data_dir: str):
         self.cfg = cfg
         self.ha = HomeAssistant(cfg.get("home_assistant", {}))
+        self.aeroapi = AeroAPI.from_config(cfg.get("aeroapi", {}))
         os.makedirs(data_dir, exist_ok=True)
         self.tracker = Tracker(cfg, self.ha.announce_async,
                                store_path=os.path.join(data_dir, "watchlist.json"))
@@ -99,6 +101,8 @@ class App:
         s = self.tracker.snapshot()
         s["ha_enabled"] = self.ha.enabled
         s["ha_error"] = self.ha.last_error
+        s["aeroapi_enabled"] = self.aeroapi.enabled  # never the key itself
+        s["aeroapi_error"] = self.aeroapi.last_error
         s["default_airport"] = self.cfg.get("default_airport", "IAD")
         return s
 

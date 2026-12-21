@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 config.json
+aeroapi_key
+.env
+flight-aware-aeroapi.yml
