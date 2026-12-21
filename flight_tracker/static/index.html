@@ -34,6 +34,9 @@
   .log div { margin:2px 0; } .log .sp::before { content:"🔊 "; }
   .btns button { background:none; border:1px solid var(--line); color:var(--muted); border-radius:6px; padding:3px 8px; cursor:pointer; font-size:12px; }
   #map { height:100vh; }
+  .fa { font-size:13px; margin:4px 0; }
+  .badge { display:inline-block; background:var(--bad); color:#fff; border-radius:4px; padding:0 6px; font-size:12px; font-weight:600; margin-right:4px; }
+  .card.cancelled{opacity:.7; border-color:var(--bad)}
   .lbl { background:var(--accent); color:#fff; border:0; font-weight:600; }
 </style>
 </head>
@@ -77,7 +80,9 @@ function render() {
   const st = $("#status");
   st.innerHTML = `<span class="dot ${state.receiver_ok ? "ok" : "bad"}"></span>` +
     (state.receiver_ok ? `Receiver OK · ${state.aircraft} aircraft` : `Receiver unreachable: ${esc(state.receiver_error)}`) +
-    (state.ha_enabled ? (state.ha_error ? ` · <span style="color:var(--bad)">Speakers: ${esc(state.ha_error)}</span>` : " · Speakers on") : " · Speakers off");
+    (state.ha_enabled ? (state.ha_error ? ` · <span style="color:var(--bad)">Speakers: ${esc(state.ha_error)}</span>` : " · Speakers on") : " · Speakers off") +
+    (state.aeroapi_error ? ` · <span style="color:var(--bad)">FlightAware: ${esc(state.aeroapi_error)}</span>`
+      : state.aeroapi_enabled ? ` · FlightAware ${state.aeroapi_calls}/${state.aeroapi_cap} calls this month` : "");
 
   const sel = $("#airport");
   if (!sel.options.length) {
@@ -91,16 +96,29 @@ function render() {
     const left = w.countdown_s == null ? null : w.countdown_s - Math.round(Date.now()/1000 - state.now);
     const facts = w.state === "landed" ? `Landed about ${clock(w.landed_at)}`
       : w.last ? `${l.dist} nm ${l.dir} · ${l.alt == null ? "?" : l.alt.toLocaleString()} ft · ${l.gs ?? "?"} kt · heard ${clock(l.time)}`
+      : w.fa_eta ? "Not on the receiver yet"
       : w.expected ? `Expected ${clock(w.expected)} · not on the receiver yet` : "Not on the receiver yet";
+    const late = w.fa_eta && w.scheduled_on ? Math.round((w.fa_eta - w.scheduled_on) / 60) : 0;
+    const fa = [
+      w.cancelled && `<span class="badge">Cancelled</span>`,
+      w.diverted && `<span class="badge">Diverted</span>`,
+      w.origin && esc("From " + (w.origin.city || w.origin.code) + (w.origin.code && w.origin.city ? ` (${w.origin.code})` : "")),
+      w.departed_at ? esc("Departed " + clock(w.departed_at)) : w.fa_out && !w.cancelled && esc("Leaves about " + clock(w.fa_out)),
+      w.fa_eta && !w.cancelled && esc("FlightAware est. " + clock(w.fa_eta)),
+      late >= 15 && !w.cancelled && `<span style="color:var(--warn)">Delayed ${late} min</span>`,
+      w.fa_status && !w.cancelled && esc(w.fa_status),
+      w.fa_error && `<span style="color:var(--muted)">${esc(w.fa_error)}</span>`,
+    ].filter(Boolean).join(" · ");
     const div = document.createElement("div");
-    div.className = `card ${w.state}`;
+    div.className = `card ${w.state}${w.cancelled ? " cancelled" : ""}`;
     div.innerHTML = `
       <div class="row"><div class="name">${esc(w.label)} <span class="who">${w.who ? "· " + esc(w.who) : ""}</span></div>
         <div class="state">${STATE[w.state] || w.state}</div></div>
       <div class="row"><div class="count">${w.state === "landed" ? "✓" : fmtCount(left)}</div>
-        <div class="state">${w.countdown_source === "receiver" ? "to landing" : w.countdown_source === "schedule" ? "to scheduled" : ""}</div></div>
+        <div class="state">${w.countdown_source === "receiver" ? "to landing" : w.countdown_source === "flightaware" ? "to landing (FlightAware)" : w.countdown_source === "schedule" ? "to scheduled" : ""}</div></div>
+      ${fa && w.state !== "landed" ? `<div class="fa">${fa}</div>` : ""}
       <div class="facts">${facts}</div>
-      <div class="facts">${esc([w.callsign && "callsign " + w.callsign, w.hex && "hex " + w.hex, w.tail].filter(Boolean).join(" · "))} · ${esc(w.airport)}</div>
+      <div class="facts">${esc([w.callsign && "callsign " + w.callsign, w.alt_callsign && "flies as " + w.alt_callsign, w.hex && "hex " + w.hex, w.tail].filter(Boolean).join(" · "))} · ${esc(w.airport)}</div>
       <div class="row btns"><button data-mute="${w.id}">${w.announce ? "Mute speakers" : "Unmute speakers"}</button>
         <button data-del="${w.id}">Remove</button></div>
       <div class="log">${w.log.slice().reverse().map(e => `<div class="${e.spoken ? "sp" : ""}">${clock(e.t)} ${esc(e.text)}</div>`).join("")}</div>`;

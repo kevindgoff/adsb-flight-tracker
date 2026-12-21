@@ -17,6 +17,11 @@
     "lost_after_seconds": 300,
     "keep_landed_minutes": 60
   },
+  "aeroapi": {
+    "max_calls_per_month": 500,
+    "delay_alert_minutes": 15,
+    "announce": {"departed": true, "delayed": true, "cancelled": true, "diverted": true}
+  },
   "home_assistant": {
     "url": "http://homeassistant.local:8123",
     "token": "PASTE_A_LONG_LIVED_ACCESS_TOKEN",

@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 
 from .aeroapi import AeroAPI
+from .flightaware import Budget, FlightAwareSync
 from .ha import HomeAssistant
 from .tracker import Tracker
 
@@ -83,6 +84,12 @@ class App:
                                store_path=os.path.join(data_dir, "watchlist.json"))
         self.latest = {"now": time.time(), "aircraft": []}
         self._stop = threading.Event()
+        fa_cfg = cfg.get("aeroapi", {})
+        self.fa_sync: Optional[FlightAwareSync] = None
+        if self.aeroapi.enabled:
+            budget = Budget(os.path.join(data_dir, "aeroapi_usage.json"),
+                            fa_cfg.get("max_calls_per_month", 500))
+            self.fa_sync = FlightAwareSync(self.aeroapi, self.tracker, budget, fa_cfg)
 
     def poll_forever(self):
         while not self._stop.is_set():
@@ -102,7 +109,10 @@ class App:
         s["ha_enabled"] = self.ha.enabled
         s["ha_error"] = self.ha.last_error
         s["aeroapi_enabled"] = self.aeroapi.enabled  # never the key itself
-        s["aeroapi_error"] = self.aeroapi.last_error
+        sync = self.fa_sync
+        s["aeroapi_error"] = (sync and sync.error) or self.aeroapi.last_error
+        s["aeroapi_calls"] = sync.budget.cap - sync.budget.remaining() if sync else None
+        s["aeroapi_cap"] = sync.budget.cap if sync else None
         s["default_airport"] = self.cfg.get("default_airport", "IAD")
         return s
 
@@ -143,6 +153,8 @@ def make_handler(app: App):
                         label=b.get("flight", ""), airport=b.get("airport") or app.cfg.get("default_airport", "IAD"),
                         tail=b.get("tail", ""), hexcode=b.get("hex", ""), who=b.get("who", ""),
                         expected=parse_expected(b.get("expected", "")))
+                    if app.fa_sync:
+                        app.fa_sync.wake()
                     return self._send(200, {"id": w.id})
                 if self.path.startswith("/api/watch/") and self.path.endswith("/mute"):
                     wid = self.path.split("/")[3]
@@ -178,6 +190,8 @@ def main(argv=None):
     cfg = load_config(args.config)
     app = App(cfg, args.data_dir)
     threading.Thread(target=app.poll_forever, daemon=True).start()
+    if app.fa_sync:
+        threading.Thread(target=app.fa_sync.run_forever, args=(app._stop,), daemon=True).start()
     host, port = cfg["listen"]["host"], cfg["listen"]["port"]
     log.info("flight tracker on http://%s:%s reading %s", host, port, cfg["receiver"])
     ThreadingHTTPServer((host, port), make_handler(app)).serve_forever()

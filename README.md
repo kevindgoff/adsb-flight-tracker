@@ -73,6 +73,21 @@ file other users can read, and only sends the key over HTTPS to
 `aeroapi.flightaware.com` (redirects are refused). To keep it somewhere else,
 set `"aeroapi": {"key_file": "/path/to/file"}` in `config.json`.
 
+With a key set up, each flight you add is looked up on FlightAware until your
+receiver hears it: where it's coming from, its tail number and the callsign it
+really flies under, FlightAware's arrival estimate (the countdown follows it),
+and takeoff, delays, cancellation and diversion, which are logged and announced.
+Once the receiver hears the flight, no more calls are made.
+
+Every call is billed, so the app stops at `aeroapi.max_calls_per_month`
+(default 500; the count is in `aeroapi_usage.json` in the data folder and shown
+at the top of the page). A typical flight costs about 5–12 calls: one when
+added, one a couple of hours before departure, one around takeoff, then every
+30 minutes in the air (every 15 in the last hour). Other settings:
+`delay_alert_minutes` (default 15) and `announce` (turn off `departed`,
+`delayed`, `cancelled` or `diverted` announcements). Nothing is spoken for
+what's already true when you add a flight; it goes in the log.
+
 ## Using it
 
 - **Flight**: `UA1234`, `DL 567` or a callsign like `UAL1234`.
@@ -90,9 +105,10 @@ Landed flights clear off after an hour. The watch list survives restarts.
 
 ## Limits
 
-- No estimate before a flight reaches the receiver unless you give an expected time.
-- Regional flights (United Express, Delta Connection, American Eagle) usually
-  broadcast the operating airline's callsign and number, so add the tail number.
+- Without a FlightAware key: no estimate before a flight reaches the receiver
+  unless you give an expected time, and regional flights (United Express, Delta
+  Connection, American Eagle), which broadcast the operating airline's callsign,
+  need their tail number. With a key, both are filled in for you.
 - Announcements need Home Assistant up; problems show at the top of the page.
 - No login: anyone on your home network can open the page. Don't forward the port.
 

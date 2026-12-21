@@ -69,6 +69,21 @@ class Watch:
     eta: Optional[float] = None       # epoch seconds, estimated touchdown
     landed_at: Optional[float] = None
     log: List[dict] = field(default_factory=list)
+    # filled in from FlightAware AeroAPI (flightaware.py), when a key is set up
+    alt_callsign: Optional[str] = None   # what it really broadcasts, e.g. SKW5432 for UA5432
+    fa_flight_id: Optional[str] = None
+    origin: Optional[dict] = None        # {"code", "city", "name"}
+    fa_status: Optional[str] = None      # FlightAware's words, e.g. "En Route / Delayed"
+    fa_eta: Optional[float] = None       # FlightAware's runway arrival estimate
+    fa_out: Optional[float] = None       # expected takeoff
+    scheduled_on: Optional[float] = None
+    departed_at: Optional[float] = None
+    cancelled: bool = False
+    diverted: bool = False
+    fa_checked: Optional[float] = None
+    fa_next_check: Optional[float] = None
+    fa_error: Optional[str] = None
+    fa_delay_reported: Optional[float] = None  # seconds late when last reported
 
     def spoken(self) -> str:
         if self.callsign and self.callsign[:3] in SPOKEN_AIRLINE:
@@ -142,7 +157,9 @@ class Tracker:
                     if now - (w.landed_at or now) > self.keep_landed_s:
                         del self.watches[w.id]
                     continue
-                a = (by_hex.get(w.hex) if w.hex else None) or (by_call.get(w.callsign) if w.callsign else None)
+                a = (by_hex.get(w.hex) if w.hex else None) \
+                    or (by_call.get(w.callsign) if w.callsign else None) \
+                    or (by_call.get(w.alt_callsign) if w.alt_callsign else None)
                 if a and w.hex is None:
                     w.hex = a["hex"].lower()  # remember airframe in case callsign drops
                 fresh = a is not None and a.get("seen", 0) <= self.stale_s and "lat" in a \
@@ -251,11 +268,19 @@ class Tracker:
         now = now or time.time()
         with self.lock:
             out = []
-            for w in sorted(self.watches.values(), key=lambda x: (x.eta or x.expected or 9e12)):
+            for w in sorted(self.watches.values(),
+                            key=lambda x: (x.cancelled, x.eta or x.fa_eta or x.expected or 9e12)):
                 d = asdict(w)
-                target = w.eta or (w.expected if w.state == "waiting" else None)
+                if w.eta:
+                    target, source = w.eta, "receiver"
+                elif w.fa_eta and w.state in ("waiting", "lost") and not w.cancelled:
+                    target, source = w.fa_eta, "flightaware"
+                elif w.expected and w.state == "waiting" and not w.cancelled:
+                    target, source = w.expected, "schedule"
+                else:
+                    target, source = None, None
                 d["countdown_s"] = round(target - now) if target else None
-                d["countdown_source"] = "receiver" if w.eta else ("schedule" if target else None)
+                d["countdown_source"] = source
                 d["spoken_name"] = w.spoken()
                 out.append(d)
             return {"now": now, "receiver_ok": self.receiver_ok, "receiver_error": self.receiver_error,
