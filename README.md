@@ -26,13 +26,16 @@ Open `http://<pi address>:8090/`.
 To run it all the time:
 
 ```bash
+cp flight-tracker.example.service flight-tracker.service   # your copy; git ignores it
+nano flight-tracker.service          # change User= if your login isn't pi
 sudo cp flight-tracker.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now flight-tracker
 journalctl -u flight-tracker -f      # logs
 ```
 
-If your Pi's login isn't `pi`, change `User=` in the service file.
+After changing your `flight-tracker.service`, copy it again and run
+`sudo systemctl daemon-reload && sudo systemctl restart flight-tracker`.
 Python 3.8 or newer is needed (`python3 --version`).
 
 ## Settings (config.json)
@@ -63,7 +66,7 @@ line, in the web page or in the logs. Store it one of these ways:
 
 - **Running by hand**: `python3 -m flight_tracker.aeroapi set-key` prompts for it
   without echoing and saves it to `~/.config/flight-tracker/aeroapi_key` (mode 600).
-- **As a service**: follow the comment in `flight-tracker.service` to put it in
+- **As a service**: follow the comment in your `flight-tracker.service` to put it in
   `/etc/flight-tracker/aeroapi_key` (root-only) and enable `LoadCredential=`; systemd
   hands it to the app without the `pi` user being able to read the file.
 - **Quick test**: `AEROAPI_KEY=... python3 -m flight_tracker ...` also works.

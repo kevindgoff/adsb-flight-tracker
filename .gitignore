@@ -5,3 +5,4 @@ aeroapi_key
 .env
 flight-aware-aeroapi.yml
 config.local.json
+flight-tracker.service
