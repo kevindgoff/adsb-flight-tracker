@@ -38,6 +38,9 @@
   .badge { display:inline-block; background:var(--bad); color:#fff; border-radius:4px; padding:0 6px; font-size:12px; font-weight:600; margin-right:4px; }
   .card.cancelled{opacity:.7; border-color:var(--bad)}
   .lbl { background:var(--accent); color:#fff; border:0; font-weight:600; }
+  .lbl.final { background:var(--warn); } .lbl.lost { background:var(--muted); }
+  .plane { background:none; border:0; }
+  .plane svg { width:100%; height:100%; overflow:visible; filter:drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
 </style>
 </head>
 <body>
@@ -73,6 +76,18 @@ function fmtCount(s) {
   return (neg ? "+" : "") + t;
 }
 const clock = t => new Date(t * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+// Airplane seen from above, nose up (north); rotated to the reported track.
+const PLANE_PATH = "M12 1.5c.9 0 1.4 1 1.4 2.2v5.4l8.6 4.9v2.3l-8.6-2.6v4.9l2.6 1.9v1.6L12 21l-4-1v-1.6l2.6-1.9v-4.9L2 14.2v-2.3l8.6-4.9V3.7c0-1.2.5-2.2 1.4-2.2z";
+const PLANE_COLOR = {final: "#d29922", lost: "#8b98a5"};
+function planeIcon(w) {
+  const color = PLANE_COLOR[w.state] || "#4aa3ff";
+  const deg = w.last.track == null ? 0 : w.last.track;
+  return L.divIcon({
+    className: "plane", iconSize: [34, 34], iconAnchor: [17, 17],
+    html: `<svg viewBox="0 0 24 24" style="transform:rotate(${deg}deg)">
+      <path d="${PLANE_PATH}" fill="${color}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
+  });
+}
 const STATE = {waiting:"Waiting", in_range:"In range", final:"On final", landed:"Landed", lost:"Lost signal"};
 
 function render() {
@@ -153,8 +168,9 @@ async function drawMap() {
   for (const w of state.watches) {
     if (!w.last || w.state === "landed") continue;
     pts.push([w.last.lat, w.last.lon]);
-    L.circleMarker([w.last.lat, w.last.lon], {radius: 8, color: "#4aa3ff", fillOpacity: .9})
-      .bindTooltip(esc(w.who ? `${w.label} · ${w.who}` : w.label), {permanent: true, direction: "right", className: "lbl"}).addTo(watchLayer);
+    L.marker([w.last.lat, w.last.lon], {icon: planeIcon(w), zIndexOffset: 1000, keyboard: false})
+      .bindTooltip(esc(w.who ? `${w.label} · ${w.who}` : w.label),
+                   {permanent: true, direction: "right", offset: [16, 0], className: `lbl ${w.state}`}).addTo(watchLayer);
   }
   if (pts.length && !fitted) { map.fitBounds(L.latLngBounds([...pts, [ap.lat, ap.lon]]).pad(0.3)); fitted = true; }
 }
